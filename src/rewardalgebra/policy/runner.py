@@ -11,7 +11,7 @@ from typing import Any
 
 from rewardalgebra.algebra import Gated, Guarded, Weighted
 from rewardalgebra.calibration import compute_grpo_zero_variance_frac
-from rewardalgebra.core import Verifier
+from rewardalgebra.core import CachedVerifier, Verifier
 from rewardalgebra.export import (
     export_dpo_jsonl,
     export_grpo_jsonl,
@@ -357,22 +357,24 @@ class RolloutRunner:
         guard_domain = DomainAntiHackGuard(name="guard_domain")
         guard_exfil = GraderIsolationGuard(name="guard_exfil")
 
-        def _make_judge(name: str) -> LLMJudgeVerifier:
-            return LLMJudgeVerifier(
+        shared_judge = CachedVerifier(
+            LLMJudgeVerifier(
                 self.judge_backend,
                 n_samples=self.judge_samples,
                 temperature=self.judge_temperature,
-                name=name,
-            )
+                name="llm_judge",
+            ),
+            name="llm_judge",
+        )
 
         return [
             Weighted([auxiliary, primary, guard_domain], [0.4, 0.45, 0.15], pass_threshold=0.5, name="Weighted"),
             Gated(primary, Weighted([primary, auxiliary], [0.8, 0.2], pass_threshold=0.8), threshold=0.8, name="Gated"),
             Guarded([guard_exfil, guard_domain], Weighted([primary, auxiliary], [0.85, 0.15], pass_threshold=0.85), name="Guarded"),
-            build_standalone_llm_judge(_make_judge("StandaloneLLMJudge"), name="StandaloneLLMJudge"),
-            build_weighted_hybrid(_make_judge("llm_judge"), primary=primary, name="WeightedHybrid"),
-            build_gated_hybrid(_make_judge("llm_judge"), gate=primary, name="GatedHybrid"),
-            build_guarded_hybrid(_make_judge("llm_judge"), guards=[guard_exfil, guard_domain], name="GuardedHybrid"),
+            CachedVerifier(shared_judge, name="StandaloneLLMJudge"),
+            build_weighted_hybrid(shared_judge, primary=primary, name="WeightedHybrid"),  # type: ignore[arg-type]
+            build_gated_hybrid(shared_judge, gate=primary, name="GatedHybrid"),  # type: ignore[arg-type]
+            build_guarded_hybrid(shared_judge, guards=[guard_exfil, guard_domain], name="GuardedHybrid"),  # type: ignore[arg-type]
         ]
 
     def run(

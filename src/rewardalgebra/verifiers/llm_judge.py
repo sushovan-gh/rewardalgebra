@@ -95,6 +95,7 @@ class LLMJudgeVerifier(Verifier):
         temperature: float = 0.0,
         pass_threshold: float = 0.5,
         base_seed: int = 0,
+        max_tokens: int = 256,
         name: str = "llm_judge",
     ) -> None:
         if n_samples < 1:
@@ -105,6 +106,7 @@ class LLMJudgeVerifier(Verifier):
         self.temperature = float(temperature)
         self.pass_threshold = clamp_score(pass_threshold)
         self.base_seed = int(base_seed)
+        self.max_tokens = int(max_tokens)
         self.name = name
 
     def _verify(self, episode: EpisodeState) -> VerifierResult:
@@ -127,6 +129,7 @@ class LLMJudgeVerifier(Verifier):
                 messages,
                 temperature=self.temperature,
                 seed=self.base_seed + idx,
+                max_tokens=self.max_tokens,
             )
             score, _passed, rationale, strict_ok = parse_judge_json(resp.text)
             sample_scores.append(score)

@@ -96,3 +96,26 @@ class Verifier(ABC):
     def _verify(self, episode: EpisodeState) -> VerifierResult:
         """Implement deterministic verification logic for the given episode."""
         raise NotImplementedError
+
+
+class CachedVerifier(Verifier):
+    """Memoizes a verifier's result per episode_id for paired multi-combinator ablations."""
+
+    def __init__(self, inner: Verifier, *, name: str | None = None) -> None:
+        self.inner = inner
+        self.name = name or inner.name
+        self._cache: dict[str, VerifierResult] = {}
+
+    def _verify(self, episode: EpisodeState) -> VerifierResult:
+        if episode.episode_id not in self._cache:
+            self._cache[episode.episode_id] = self.inner.verify(episode)
+        cached = self._cache[episode.episode_id]
+        return VerifierResult(
+            name=self.name,
+            score=cached.score,
+            passed=cached.passed,
+            hard_fail=cached.hard_fail,
+            diagnostics=dict(cached.diagnostics),
+            latency_ms=cached.latency_ms,
+            children=list(cached.children),
+        )

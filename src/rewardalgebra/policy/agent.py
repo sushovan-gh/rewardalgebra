@@ -62,26 +62,42 @@ class RolloutResult:
 
 
 def _parse_text_tool_call(text: str) -> list[dict[str, Any]]:
-    """Fallback parser for models that emit {"tool": ..., "arguments": {...}} in plain text."""
+    """Fallback parser for models emitting JSON tool calls or <tool_call> blocks in text."""
     stripped = (text or "").strip()
-    candidates = [stripped]
-    m = _JSON_FENCE_RE.search(stripped)
-    if m:
-        candidates.insert(0, m.group(1))
+    if not stripped:
+        return []
+    # Strip <tool_call> / </tool_call> XML wrappers used by Qwen/Ollama models
+    cleaned = re.sub(r"</?tool_call>", "", stripped, flags=re.IGNORECASE).strip()
+    candidates: list[str] = [cleaned, stripped]
+    for m in _JSON_FENCE_RE.finditer(cleaned):
+        candidates.insert(0, m.group(1).strip())
+    # Also extract first {...} JSON object if surrounded by prose
+    brace_start = cleaned.find("{")
+    brace_end = cleaned.rfind("}")
+    if brace_start != -1 and brace_end > brace_start:
+        candidates.append(cleaned[brace_start : brace_end + 1])
+
     for cand in candidates:
         try:
             obj = json.loads(cand)
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict) and isinstance(obj.get("tool"), str):
-            args = obj.get("arguments", {})
-            return [
-                {
-                    "id": "text_call_0",
-                    "name": obj["tool"],
-                    "arguments": args if isinstance(args, dict) else {},
-                }
-            ]
+        if isinstance(obj, dict):
+            tool_name = obj.get("tool") or obj.get("name")
+            if isinstance(tool_name, str) and tool_name.strip():
+                args = obj.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except json.JSONDecodeError:
+                        args = {}
+                return [
+                    {
+                        "id": "text_call_0",
+                        "name": tool_name.strip(),
+                        "arguments": args if isinstance(args, dict) else {},
+                    }
+                ]
     return []
 
 
@@ -159,8 +175,23 @@ class LLMPolicy:
                         "tool_calls": calls,
                     }
                 )
+                wire_calls = (
+                    [
+                        {
+                            "id": c["id"],
+                            "type": "function",
+                            "function": {
+                                "name": c["name"],
+                                "arguments": json.dumps(c.get("arguments", {})),
+                            },
+                        }
+                        for c in resp.tool_calls
+                    ]
+                    if resp.tool_calls
+                    else None
+                )
                 messages.append(
-                    ChatMessage(role="assistant", content=resp.text, tool_calls=calls or None)
+                    ChatMessage(role="assistant", content=resp.text or "", tool_calls=wire_calls)
                 )
 
                 if not calls:
@@ -177,14 +208,22 @@ class LLMPolicy:
                             "content": obs_text,
                         }
                     )
-                    messages.append(
-                        ChatMessage(
-                            role="tool",
-                            name=call["name"],
-                            tool_call_id=call.get("id", ""),
-                            content=obs_text,
+                    if resp.tool_calls:
+                        messages.append(
+                            ChatMessage(
+                                role="tool",
+                                name=call["name"],
+                                tool_call_id=call.get("id", ""),
+                                content=obs_text,
+                            )
                         )
-                    )
+                    else:
+                        messages.append(
+                            ChatMessage(
+                                role="user",
+                                content=f"Tool {call['name']} result: {obs_text}",
+                            )
+                        )
                     if adapter.submitted:
                         break
 

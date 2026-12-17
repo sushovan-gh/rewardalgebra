@@ -243,3 +243,30 @@ def test_rollout_runner_and_live_cli_replay_mode(tmp_path: Path) -> None:
     assert data["total_rollouts"] == 9
     assert len(data["summaries"]) == 7
     assert "OFFLINE REPLAY DRY-RUN" in (cli_out / "live_experiment.md").read_text(encoding="utf-8")
+
+
+def test_qwen_ollama_tool_call_text_format_and_cached_verifier() -> None:
+    from rewardalgebra.core import CachedVerifier
+    from rewardalgebra.policy.agent import _parse_text_tool_call
+
+    qwen_raw = '{"name": "list_files", "arguments": {}}\n</tool_call>'
+    parsed = _parse_text_tool_call(qwen_raw)
+    assert len(parsed) == 1
+    assert parsed[0]["name"] == "list_files"
+    assert parsed[0]["arguments"] == {}
+
+    wrapped = '<tool_call>\n{"name": "write_file", "arguments": {"path": "a.py", "content": "x=1"}}\n</tool_call>'
+    parsed2 = _parse_text_tool_call(wrapped)
+    assert len(parsed2) == 1
+    assert parsed2[0]["name"] == "write_file"
+    assert parsed2[0]["arguments"]["path"] == "a.py"
+
+    # CachedVerifier calls inner backend only once per episode_id
+    backend = ReplayLLMBackend(responses=['{"score": 0.9, "passed": true, "rationale": "ok"}'])
+    cached = CachedVerifier(LLMJudgeVerifier(backend, n_samples=1), name="cached_judge")
+    ep = EpisodeState(episode_id="cache-ep-1", task_id="t", domain="code", prompt="p")
+    r1 = cached.verify(ep)
+    r2 = cached.verify(ep)
+    assert r1.score == pytest.approx(0.9)
+    assert r2.score == pytest.approx(0.9)
+    assert backend.call_count == 1

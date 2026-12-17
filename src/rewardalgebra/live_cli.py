@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--judge-samples", type=int, default=2)
     parser.add_argument("--policy-temperature", type=float, default=0.2)
     parser.add_argument("--judge-temperature", type=float, default=0.0)
+    parser.add_argument("--timeout-s", type=float, default=120.0)
     parser.add_argument("--input-cost-per-1m", type=float, default=0.0)
     parser.add_argument("--output-cost-per-1m", type=float, default=0.0)
     parser.add_argument("--output-dir", default="benchmarks/results/live_experiment")
@@ -58,6 +59,7 @@ def main(argv: list[str] | None = None) -> None:
             model=args.policy_model,
             api_key_env=args.api_key_env,
             temperature=args.policy_temperature,
+            timeout_s=args.timeout_s,
             input_cost_per_1m=args.input_cost_per_1m,
             output_cost_per_1m=args.output_cost_per_1m,
         )
@@ -66,6 +68,7 @@ def main(argv: list[str] | None = None) -> None:
             model=args.judge_model,
             api_key_env=args.api_key_env,
             temperature=args.judge_temperature,
+            timeout_s=args.timeout_s,
             input_cost_per_1m=args.input_cost_per_1m,
             output_cost_per_1m=args.output_cost_per_1m,
         )
