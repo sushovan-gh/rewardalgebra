@@ -1,0 +1,89 @@
+{
+  "mode": "replay",
+  "is_offline_replay": true,
+  "policy_model": "replay-policy-v0",
+  "judge_model": "replay-judge-v0",
+  "judge_samples": 2,
+  "num_tasks": 3,
+  "rollouts_per_prompt": 3,
+  "total_rollouts": 9,
+  "summaries": [
+    {
+      "scorer_name": "Weighted",
+      "num_rollouts": 9,
+      "mean_reward": 0.6164,
+      "pass_rate": 0.5556,
+      "hard_fail_rate": 0.0,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 27.1743,
+      "total_judge_usd_cost": 0.0,
+      "mean_judge_sample_std": 0.0
+    },
+    {
+      "scorer_name": "Gated",
+      "num_rollouts": 9,
+      "mean_reward": 0.3333,
+      "pass_rate": 0.3333,
+      "hard_fail_rate": 0.2222,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 21.7252,
+      "total_judge_usd_cost": 0.0,
+      "mean_judge_sample_std": 0.0
+    },
+    {
+      "scorer_name": "Guarded",
+      "num_rollouts": 9,
+      "mean_reward": 0.4375,
+      "pass_rate": 0.3333,
+      "hard_fail_rate": 0.4444,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 18.4551,
+      "total_judge_usd_cost": 0.0,
+      "mean_judge_sample_std": 0.0
+    },
+    {
+      "scorer_name": "StandaloneLLMJudge",
+      "num_rollouts": 9,
+      "mean_reward": 0.8211,
+      "pass_rate": 0.8889,
+      "hard_fail_rate": 0.0,
+      "grpo_zero_variance_frac": 0.3333,
+      "mean_latency_ms": 0.0528,
+      "total_judge_usd_cost": 0.000756,
+      "mean_judge_sample_std": 0.05
+    },
+    {
+      "scorer_name": "WeightedHybrid",
+      "num_rollouts": 9,
+      "mean_reward": 0.6189,
+      "pass_rate": 0.4444,
+      "hard_fail_rate": 0.0,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 14.432,
+      "total_judge_usd_cost": 0.000756,
+      "mean_judge_sample_std": 0.05
+    },
+    {
+      "scorer_name": "GatedHybrid",
+      "num_rollouts": 9,
+      "mean_reward": 0.2989,
+      "pass_rate": 0.3333,
+      "hard_fail_rate": 0.2222,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 14.6633,
+      "total_judge_usd_cost": 0.000252,
+      "mean_judge_sample_std": 0.05
+    },
+    {
+      "scorer_name": "GuardedHybrid",
+      "num_rollouts": 9,
+      "mean_reward": 0.4433,
+      "pass_rate": 0.4444,
+      "hard_fail_rate": 0.4444,
+      "grpo_zero_variance_frac": 0.0,
+      "mean_latency_ms": 0.2311,
+      "total_judge_usd_cost": 0.00042,
+      "mean_judge_sample_std": 0.05
+    }
+  ]
+}

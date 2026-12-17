@@ -94,3 +94,29 @@ Running the benchmark writes standardized JSONL artifacts to `benchmarks/results
 - `grpo_groups.jsonl` — grouped rollouts per prompt with group-normalized advantages and `zero_variance` flags
 - `ppo_rollouts.jsonl` — scalar rewards + component breakdowns per episode
 - `dpo_pairs.jsonl` — verified `chosen` / `rejected` preference pairs derived from deterministic reward margins
+
+---
+
+## Live LLM Policy & LLM-as-a-Judge Experiments
+
+`rewardalgebra` includes a provider-agnostic `OpenAICompatibleBackend` (stdlib HTTP, zero extra dependencies) that works with local Ollama, vLLM, LM Studio, or any personal API endpoint, plus an offline `ReplayLLMBackend` for deterministic dry-runs.
+
+```bash
+# 1. Offline replay dry-run (no network or API key required)
+rewardalgebra-live --mode replay --output-dir benchmarks/results/replay_smoke
+
+# 2. Live experiment against local Ollama (http://localhost:11434/v1)
+rewardalgebra-live --mode live \
+  --policy-base-url http://localhost:11434/v1 --policy-model qwen2.5:1.5b \
+  --judge-base-url http://localhost:11434/v1 --judge-model llama3.2:3b \
+  --rollouts-per-prompt 3 --judge-samples 2 \
+  --output-dir benchmarks/results/live_ollama
+
+# 3. Live experiment against a personal API endpoint (key read strictly from env var)
+export MY_LLM_API_KEY="..."
+rewardalgebra-live --mode live \
+  --policy-base-url https://api.example.com/v1 --policy-model <model> \
+  --judge-base-url https://api.example.com/v1 --judge-model <judge-model> \
+  --api-key-env MY_LLM_API_KEY \
+  --output-dir benchmarks/results/live_api
+```

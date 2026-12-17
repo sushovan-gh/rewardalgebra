@@ -43,6 +43,7 @@ dev = [
 
 [project.scripts]
 rewardalgebra-bench = "rewardalgebra.cli:main"
+rewardalgebra-live = "rewardalgebra.live_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
