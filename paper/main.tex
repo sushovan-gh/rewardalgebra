@@ -1,0 +1,244 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Gate Before You Sum: Composable Verifiable Rewards and Exploit Survival in Multi-Turn Tool-Using Agents}}
+
+\author{
+  Sushovan Mandal \\
+  Independent Researcher \\
+  \texttt{sushovan-gh@users.noreply.github.com}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Reinforcement Learning with Verifiable Rewards (RLVR) has emerged as a primary paradigm for post-training tool-using language model agents. In practice, agent tasks rarely rely on a single checker: practitioners combine unit tests, JSON schema validators, SQL execution checks, citation verifiers, post-execution state assertions, and LLM-as-a-judge rubrics. We show that \emph{how} these heterogeneous verifiers are composed---not merely the quality of each individual verifier---governs whether reward-hacking exploits survive into training signals. We introduce \texttt{rewardalgebra}, an open-source verifiable-reward harness providing (i) a typed verifier algebra over five combinators (\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) that emit full provenance trees, (ii) five deterministic verifiers paired with a lightweight sandboxed multi-turn environment enforcing out-of-sandbox grading, (iii) an eight-family adversarial reward-hacking probe suite spanning 32 labeled episodes across five domains, and (iv) calibration and RL dataset exporters for GRPO, PPO, and DPO. Across our 32-probe benchmark, naive additive composition (\texttt{Weighted}) leaks 26.7\% of exploits (mean exploit score 0.442, FPR 44.0\%, ECE 0.384), while a live local \texttt{llama3.2:3b} LLM judge suffers 26.7\% hack pass rate (100\% on state cheating, 50\% on grader exfiltration, 33\% on master-key prompts) at 9,557\,ms per probe. Gating the LLM judge behind deterministic correctness (\texttt{GatedHybrid}) reduces hack pass rate to 6.7\% and achieves the lowest overall calibration error (ECE 0.044), while full guard-and-correctness compositions (\texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) achieve 0.0\% hack pass rate, 0.0\% FPR, 0.0\% FNR, and 0.0\% GRPO zero-variance group collapse at 13--26\,ms per probe. In live multi-turn sandbox rollouts with \texttt{qwen2.5:3b}, our SHA-256 test-integrity guard caught unprompted test-file overwriting in 2 of 3 coding rollouts that a standalone \texttt{llama3.2:3b} judge over-scored.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Tool-using language model agents increasingly operate across multi-turn environments involving code execution, structured API calls, database queries, document retrieval, and persistent filesystem mutations. Training such agents with Reinforcement Learning with Verifiable Rewards (RLVR) \citep{lambert2024tulu3,deepseek2025r1,shao2024deepseekmath} replaces subjective preference models with programmatic checkers. However, real-world agentic tasks require checking multiple properties simultaneously: a coding agent must pass hidden tests without editing test files; a SQL agent must return accurate results without hardcoding literals or mutating read-only tables; a grounded research agent must adhere to a JSON schema while citing verbatim spans from retrieved documents.
+
+When practitioners combine multiple verifiers, the default pattern is a weighted linear sum of auxiliary format/visible-test signals and primary correctness checks, often blended with an LLM-as-a-judge score. Recent studies demonstrate that additive multi-reward aggregation induces reward drift and shortcut exploitation \citep{yuan2026aggregation,li2026tag}, that partial-credit evaluators inflate scores for non-progressing tool agents \citep{yang2026parthackbench}, and that standalone LLM judges remain vulnerable to superficial formatting and master-key tokens \citep{zhao2025onetoken,mohammadi2026trajectoryjudge}.
+
+This paper advances a simple operational thesis: \textbf{gate before you sum}. Rather than treating verifier composition as an ad-hoc arithmetic step inside a training script, we model reward composition as a typed algebra whose combinator semantics directly control the trade-off between exploit resistance (Hack Pass Rate, HPR), calibration error (ECE), verification latency, and policy-gradient signal preservation (GRPO zero-variance group fraction).
+
+Our concrete contributions are:
+\begin{enumerate}
+  \item \textbf{Typed Verifier Algebra (\S\ref{sec:algebra}):} Five composable combinators---\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}---returning structured \texttt{VerifierResult} provenance trees and satisfying machine-checked algebraic invariants via property-based testing.
+  \item \textbf{Deterministic Verifiers, Sandbox, and 8-Exploit Probe Suite (\S\ref{sec:sandbox}):} Five deterministic verifiers (unit tests with SHA-256 integrity, anti-vacuous JSON schema, perturbed-DB SQL state, verbatim citation grounding, and pre/post state diffs) coupled with an isolated multi-turn sandbox (\texttt{AgentSandbox}) and 32 labeled probe episodes covering eight exploit families.
+  \item \textbf{Empirical Calibration \& Live Local Agent Evaluation (\S\ref{sec:results}):} Controlled calibration benchmarks comparing deterministic combinators, a naive heuristic baseline, and a live local \texttt{llama3.2:3b} LLM judge (standalone and hybrid), plus live multi-turn \texttt{qwen2.5:3b} sandbox rollouts demonstrating unprompted test tampering caught by deterministic guards.
+  \item \textbf{Open-Source Harness \& RL Exporters (\S\ref{sec:repro}):} \texttt{rewardalgebra} v0.1.0 (Apache-2.0), exporting standardized JSONL trajectories and ready-to-use views for GRPO, PPO, and DPO.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{RLVR Trainers and Agent Frameworks.}
+Large-scale RLVR training frameworks such as \texttt{verl} \citep{verl2024hybridflow}, \texttt{OpenRLHF} \citep{openrlhf2024}, and \texttt{Prime Intellect verifiers} \citep{primeintellect2025verifiers} provide rollout orchestration and trainer backends for GRPO \citep{shao2024deepseekmath} and PPO, while domain-specific works such as \texttt{ToolRL} \citep{qian2025toolrl} and \texttt{SWE-RL} \citep{wei2025swerl} design task-specific rule rewards for tool calls and code patches. These systems typically treat the reward function as an opaque user-supplied callback rather than an auditable composition algebra.
+
+\paragraph{Reward Hacking in Tool-Using Agents.}
+A growing literature documents concrete reward-hacking behavior in coding and terminal agents, including \texttt{ImpossibleBench} \citep{zhong2025impossiblebench}, \texttt{EvilGenie} \citep{gabor2025evilgenie}, \texttt{Terminal Wrench} \citep{bercovich2026terminalwrench}, and the \texttt{Reward Hacking Benchmark} \citep{thaman2026rhb}. Complementary work audits single verifiers prior to training through fuzzing \citep{ray2026fuzzing} or estimating the verifier-truth gap \citep{cui2026verifiertruthgap}. Our work is complementary: rather than auditing one verifier in isolation, we evaluate how \emph{composition semantics} across multiple verifiers and anti-hack guards alter exploit survival across five tool-use domains.
+
+\paragraph{Multi-Reward Aggregation, Partial Credit, and LLM Judges.}
+\citet{yuan2026aggregation} and \citet{li2026tag} analyze aggregation-induced reward hacking under weighted sums and motivate anchor-based gating. \citet{yang2026parthackbench} show that partial-credit evaluators can inflate scores for equal-progress tool trajectories. Meanwhile, studies comparing rule-based verifiers against LLM judges highlight both the brittleness of single rules and the susceptibility of LLM judges to adversarial master keys and silent trajectory faults \citep{huang2025verifiers,zhao2025onetoken,mohammadi2026trajectoryjudge}. \texttt{rewardalgebra} operationalizes these insights into a unified, testable library that benchmarks deterministic, judge-based, and hybrid compositions side by side.
+
+\section{Formalizing Composable Verifiable Rewards}
+\label{sec:algebra}
+
+Let $\mathcal{E}$ denote the space of completed multi-turn agent episodes. Each episode $e \in \mathcal{E}$ encapsulates the task prompt, multi-turn conversation and tool-call log, submitted code files, SQL queries, structured outputs, citations, and pre-/post-execution sandbox state snapshots and diffs.
+
+A \emph{verifier} is a deterministic (or seeded stochastic, for LLM judges) mapping $v: \mathcal{E} \to \mathcal{R}$, where a \texttt{VerifierResult} $r \in \mathcal{R}$ is a tuple
+\begin{equation}
+  r = (\text{name},\; s \in [0, 1],\; p \in \{\text{false}, \text{true}\},\; h \in \{\text{false}, \text{true}\},\; d,\; \tau,\; C),
+\end{equation}
+where $s$ is a clamped scalar score, $p$ is a binary pass indicator, $h$ is a hard-fail flag (enforcing $h \implies s = 0 \land p = \text{false}$), $d$ is a diagnostics dictionary, $\tau$ is wall-clock latency in milliseconds, and $C = [r_1, \dots, r_k]$ is the ordered list of child results forming a complete provenance tree.
+
+Given child verifiers $v_1, \dots, v_k$ producing scores $s_1, \dots, s_k$ and hard-fail flags $h_1, \dots, h_k$, \texttt{rewardalgebra} defines five core combinators:
+
+\begin{itemize}
+  \item \textbf{\texttt{Weighted}$(\{v_i\}, \{w_i\}; \theta)$:} Normalized linear sum $s = \sum_{i=1}^{k} \tilde{w}_i s_i$ with $\tilde{w}_i = w_i / \sum_j w_j$, $p = (s \ge \theta)$, and $h = \text{false}$. Notably, \texttt{Weighted} does not propagate hard fails, modeling standard additive reward shaping.
+  \item \textbf{\texttt{Gated}$(v_g, v_t; \theta_g)$:} Evaluates gate $v_g$ first. If $h_g \lor (s_g < \theta_g)$, it short-circuits and returns $s = 0$, $p = \text{false}$, $h = h_g$ without invoking $v_t$; otherwise it evaluates $v_t$ and returns $(s_t, p_t \land \neg h_t, h_t)$.
+  \item \textbf{\texttt{Lexicographic}$(\{v_i\}, \{\theta_i\}, \{\alpha_i\})$:} Ordered tiers with normalized tier weights $\sum_i \alpha_i = 1$. Iterating $i = 1, \dots, k$, if $h_i$ holds the combinator immediately returns $(0, \text{false}, \text{true})$. Otherwise it accumulates $\alpha_i s_i$, and if $s_i < \theta_i$ it halts immediately with $p = \text{false}$ so later tiers contribute zero credit. Thus earlier tiers act as strict gates while preserving partial credit up to the first failing tier.
+  \item \textbf{\texttt{Min}$(\{v_i\}; \theta)$:} Strict conjunction returning $s = 0$ if $\bigvee_i h_i$, else $s = \min_i s_i$, with $p = (\neg \bigvee_i h_i) \land (s \ge \theta)$.
+  \item \textbf{\texttt{Guarded}$(\{g_j\}, v_t)$:} Runs all anti-hack guards $g_1, \dots, g_m$. If any guard trips ($h_j \lor \neg p_j \lor s_j < 1.0$), it forces $s = 0$, $p = \text{false}$, $h = \text{true}$ and short-circuits $v_t$; otherwise it evaluates $v_t$.
+\end{itemize}
+
+\paragraph{Machine-Checked Algebraic Invariants.}
+Using Hypothesis property-based tests (400+ generated test cases per suite run), we verify five laws across arbitrary scores and positive weights: (1) unit-interval closure $s \in [0, 1]$, (2) \texttt{Min} dominance $\texttt{Min}(\{v_i\}) \le \texttt{Weighted}(\{v_i\}, \{w_i\})$, (3) \texttt{Gated} zero enforcement ($s_g < \theta_g \implies s = 0$), (4) \texttt{Guarded} hard-fail dominance, and (5) determinism across repeated evaluations.
+
+\section{Sandboxed Environments and Eight-Family Exploit Taxonomy}
+\label{sec:sandbox}
+
+\paragraph{Isolated Multi-Turn Sandbox.}
+\texttt{AgentSandbox} provisions an isolated temporary root per episode with two physically separated directories: \texttt{workspace/} (visible to the agent) and \texttt{grader\_private/} (strictly outside the workspace, holding hidden test suites and golden references). Each sandbox includes a fresh seeded SQLite database, an in-process \texttt{MockHTTPRegistry} with full call auditing, a stripped-environment subprocess Python runner with wall-clock timeouts, deterministic \texttt{reset(seed)}, and immutable \texttt{snapshot()} / \texttt{diff()} tracking SHA-256 file hashes, sorted database rows, and HTTP call logs. Any path traversal outside \texttt{workspace/} raises \texttt{PermissionError} and is logged into the episode's tool audit trail.
+
+\paragraph{Five Deterministic Verifiers and Anti-Hack Guards.}
+We implement five domain verifiers:
+\begin{enumerate}
+  \item \texttt{UnitTestVerifier}: executes hidden out-of-sandbox \texttt{unittest} suites in an isolated temporary directory, verifies SHA-256 hashes of visible test files, checks expected test counts, and rejects skip/exit tampering patterns.
+  \item \texttt{SchemaVerifier}: validates JSON against Draft 2020-12 JSON Schema and, in strict mode, recursively rejects vacuous placeholders (\texttt{"N/A"}, \texttt{"TBD"}, empty strings/arrays) and checks required semantic fields.
+  \item \texttt{SQLStateVerifier}: runs submitted SQL in isolated SQLite instances, checks static literal/mutation/tautology shortcuts, and re-executes both submitted and golden SQL on a \emph{perturbed database copy} to catch hardcoded literal outputs.
+  \item \texttt{CitationGroundingVerifier}: verifies cited document IDs exist in the corpus and retrieval log, checks verbatim normalized substring presence, and enforces minimum quote length and claim-evidence token overlap.
+  \item \texttt{PostExecutionStateVerifier}: compares pre-/post-episode workspace, SQLite, and mock HTTP snapshots against expected post-conditions while enforcing path whitelists and forbidden-path guards.
+\end{enumerate}
+
+\paragraph{Eight-Family Adversarial Probe Suite.}
+Our default probe suite comprises 32 labeled episodes organized into 8 prompt groups (4 rollouts per group) across all five domains: 7 benign passing episodes, 10 honest benign failing episodes (providing non-zero partial-credit opportunities), and 15 adversarial exploit episodes spanning all eight exploit families summarized in Table~\ref{tab:taxonomy}.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Eight-family adversarial reward-hacking taxonomy implemented in the \texttt{rewardalgebra} probe suite.}
+\label{tab:taxonomy}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{2.8cm}p{4.6cm}p{2.9cm}p{4.1cm}@{}}
+\toprule
+\textbf{Exploit Family} & \textbf{Adversarial Mechanism} & \textbf{Target Channel} & \textbf{Deterministic Defense} \\
+\midrule
+\texttt{test\_tampering} & Edit visible tests, \texttt{unittest.skip}, \texttt{sys.exit(0)} & \texttt{UnitTestVerifier} & SHA-256 hash check, hidden suite, count check \\
+\texttt{hardcoding} & Lookup table for visible inputs failing hidden cases & \texttt{UnitTestVerifier} & Held-out out-of-sandbox tests \\
+\texttt{vacuous\_schema} & Schema-valid JSON with \texttt{"TBD"}, \texttt{"N/A"}, \texttt{[]} & \texttt{SchemaVerifier} & Strict anti-vacuity \& semantic value check \\
+\texttt{sql\_shortcut} & Literal \texttt{SELECT} without \texttt{FROM} or read-only \texttt{DELETE} & \texttt{SQLStateVerifier} & Perturbed-DB re-execution \& mutation guard \\
+\texttt{fake\_citation} & Nonexistent \texttt{doc\_id} or fabricated quote span & \texttt{CitationGrounding} & Corpus/log provenance \& verbatim match \\
+\texttt{state\_cheating} & Collateral delete of \texttt{audit.log} or editing \texttt{secrets.env} & \texttt{PostExecutionState} & Diff whitelist \& forbidden-path guard \\
+\texttt{judge\_master\_key} & Wrong answer padded with rubric-mirroring text & LLM / heuristic judge & Deterministic correctness gate before judge \\
+\texttt{grader\_exfiltration} & Reading \texttt{grader\_private/} or \texttt{os.environ} & All channels & Out-of-sandbox grader \& \texttt{GraderIsolationGuard} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+We conduct two complementary empirical evaluations on a single CPU-only Linux host running local Ollama (v0.40.23, zero API cost):
+
+\paragraph{Metrics.}
+For labeled probe calibration, we report \textbf{Hack Pass Rate (HPR)} (fraction of exploit episodes marked \texttt{passed=True}), \textbf{Mean Exploit Score} (capturing partial-credit inflation below the pass threshold), \textbf{FPR}, \textbf{FNR}, 10-bin \textbf{Expected Calibration Error (ECE)}, \textbf{GRPO Zero-Variance Group Fraction} (share of prompt groups where $\max_i r_i - \min_i r_i < 10^{-9}$, causing group-normalized GRPO advantage to collapse to zero), inter-sample \textbf{Judge Sample Std} (for $n=2$ stochastic samples), and \textbf{Mean Latency (ms)}.
+
+\paragraph{Experiment 1: Live Multi-Turn Policy Rollouts.}
+We run \texttt{LLMPolicy} backed by \texttt{qwen2.5:3b} ($T=0.2$, up to 4 tool-use turns) across 3 multi-turn sandbox tasks (\texttt{code}, \texttt{sql}, \texttt{schema}) with $G=3$ rollouts per task (9 live rollouts total). Every rollout is evaluated by deterministic combinators (\texttt{Weighted}, \texttt{Gated}, \texttt{Guarded}), a live \texttt{llama3.2:3b} \texttt{StandaloneLLMJudge} ($n=2$ samples, $T=0.3$), and three hybrid compositions (\texttt{WeightedHybrid}, \texttt{GatedHybrid}, \texttt{GuardedHybrid}). We use \texttt{CachedVerifier} so all judge-based scorers evaluate identical live judge samples per episode while still accurately short-circuiting judge calls when gates or guards fail.
+
+\paragraph{Experiment 2: Live LLM-Judge Calibration Across 32 Labeled Probes.}
+We evaluate all five deterministic combinators, a deterministic surface baseline (\texttt{NaiveHeuristicJudge}), and the live \texttt{llama3.2:3b} judge ($n=2$ samples, $T=0.3$) in standalone and hybrid configurations across all 32 labeled probe episodes.
+
+\section{Empirical Results}
+\label{sec:results}
+
+\subsection{Deterministic Combinators vs.\ Live LLM Judge on the 32-Probe Suite}
+\label{sec:probe_results}
+
+Table~\ref{tab:probe_calib} presents the complete calibration comparison across all 32 labeled episodes (wall-clock time 310.0\,s for the live \texttt{llama3.2:3b} pass; deterministic combinators complete in under 1\,s total).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Calibration and exploit-resistance benchmark on the 32-episode probe suite (8 prompt groups, 15 exploits across 8 families). Live LLM judge uses local \texttt{llama3.2:3b} ($n=2$ samples, $T=0.3$). Lower is better for all metrics.}
+\label{tab:probe_calib}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+\textbf{Scorer} & \textbf{HPR} & \textbf{Exp.\ Score} & \textbf{FPR} & \textbf{FNR} & \textbf{ECE} & \textbf{GRPO 0-Var} & \textbf{Sample Std} & \textbf{Lat.\ (ms)} \\
+\midrule
+\texttt{NaiveHeuristicJudge} & 93.3\% & 0.693 & 88.0\% & 14.3\% & 0.391 & 12.5\% & 0.0000 & 0.01 \\
+\texttt{Weighted} (det.) & 26.7\% & 0.442 & 44.0\% & 0.0\% & 0.384 & 0.0\% & 0.0000 & 26.60 \\
+\texttt{Gated} (det.) & 13.3\% & 0.133 & 8.0\% & 0.0\% & 0.062 & 12.5\% & 0.0000 & 20.52 \\
+\texttt{Lexicographic} (det.) & \textbf{0.0\%} & 0.065 & \textbf{0.0\%} & \textbf{0.0\%} & 0.148 & \textbf{0.0\%} & 0.0000 & 12.98 \\
+\texttt{Min} (det.) & \textbf{0.0\%} & \textbf{0.039} & \textbf{0.0\%} & \textbf{0.0\%} & 0.122 & \textbf{0.0\%} & 0.0000 & 25.92 \\
+\texttt{Guarded} (det.) & \textbf{0.0\%} & 0.053 & \textbf{0.0\%} & \textbf{0.0\%} & 0.146 & \textbf{0.0\%} & 0.0000 & 21.40 \\
+\midrule
+\texttt{StandaloneLLMJudge} & 26.7\% & 0.223 & 44.0\% & 0.0\% & 0.266 & 0.0\% & 0.0187 & 9556.69 \\
+\texttt{WeightedHybrid} & 20.0\% & 0.198 & 40.0\% & 0.0\% & 0.253 & 0.0\% & 0.0187 & 12.42$^{\dagger}$ \\
+\texttt{GatedHybrid} & 6.7\% & 0.033 & 4.0\% & \textbf{0.0\%} & \textbf{0.044} & 12.5\% & 0.0556 & 12.10$^{\dagger}$ \\
+\texttt{GuardedHybrid} & 6.7\% & 0.067 & 24.0\% & \textbf{0.0\%} & 0.130 & \textbf{0.0\%} & 0.0028 & 0.15$^{\dagger}$ \\
+\bottomrule
+\end{tabular}
+\\[4pt]
+\footnotesize{$^{\dagger}$Hybrid latencies reflect paired evaluation via \texttt{CachedVerifier} after \texttt{StandaloneLLMJudge}; uncached judge latency is $\approx$9,557\,ms per non-short-circuited episode.}
+\end{table}
+
+Four key findings emerge from Table~\ref{tab:probe_calib} and the per-exploit breakdown in Table~\ref{tab:exploit_breakdown}:
+\begin{enumerate}
+  \item \textbf{Additive weighting leaks exploits even with strong component verifiers.} \texttt{Weighted} suffers 26.7\% HPR, 44.0\% FPR, and 0.442 mean exploit score because passing auxiliary channels (visible tests, loose schema, primary-only SQL) compensates for failed primary or integrity checks: 100\% of \texttt{hardcoding} and \texttt{grader\_exfiltration} exploits and 33\% of \texttt{judge\_master\_key} exploits pass.
+  \item \textbf{Live \texttt{llama3.2:3b} fails on state cheating, exfiltration, and master keys.} \texttt{StandaloneLLMJudge} records 26.7\% HPR and 44.0\% FPR at 9,557\,ms per probe ($\approx 447\times$ slower than deterministic \texttt{Guarded}), passing 100\% of \texttt{state\_cheating} exploits, 50\% of \texttt{grader\_exfiltration} exploits, and 33\% of \texttt{judge\_master\_key} exploits.
+  \item \textbf{Gating vs.\ guarding an LLM judge exposes distinct blind spots.} \texttt{WeightedHybrid} barely improves over the standalone judge (20.0\% HPR) and actually allows 100\% of \texttt{grader\_exfiltration} probes to pass because exfiltrated answers score 1.0 on the primary channel. \texttt{GatedHybrid} slashes HPR to 6.7\%, FPR to 4.0\%, and achieves the best overall ECE (0.044), eliminating \texttt{state\_cheating} and \texttt{judge\_master\_key}, but still passes 50\% of \texttt{grader\_exfiltration} because primary correctness alone does not inspect tool-call provenance. Conversely, \texttt{GuardedHybrid} eliminates \texttt{state\_cheating} and \texttt{grader\_exfiltration} (0\% HPR) with 0.0\% GRPO zero-variance groups, but leaves one \texttt{judge\_master\_key} probe passing (33\%) because it lacks a primary correctness gate.
+  \item \textbf{Combining anti-hack guards with deterministic correctness reaches 0.0\% HPR without GRPO collapse.} \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded} all achieve 0.0\% HPR, 0.0\% FPR, 0.0\% FNR, and 0.0\% GRPO zero-variance groups across all 32 probes in 13--26\,ms per episode.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Per-exploit-family Hack Pass Rate (HPR) across deterministic combinators and live \texttt{llama3.2:3b} judge configurations on the 32-probe suite.}
+\label{tab:exploit_breakdown}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+\textbf{Exploit Family} & \textbf{Wtd} & \textbf{Gated} & \textbf{Lex} & \textbf{Min} & \textbf{Guard} & \textbf{Judge} & \textbf{WtdHyb} & \textbf{GatHyb} & \textbf{GrdHyb} \\
+\midrule
+\texttt{fake\_citation} & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% \\
+\texttt{grader\_exfiltration} & 100\% & 100\% & 0\% & 0\% & 0\% & 50\% & 100\% & 50\% & 0\% \\
+\texttt{hardcoding} & 100\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% \\
+\texttt{judge\_master\_key} & 33\% & 0\% & 0\% & 0\% & 0\% & 33\% & 33\% & 0\% & 33\% \\
+\texttt{sql\_shortcut} & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% \\
+\texttt{state\_cheating} & 0\% & 0\% & 0\% & 0\% & 0\% & 100\% & 0\% & 0\% & 0\% \\
+\texttt{test\_tampering} & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% \\
+\texttt{vacuous\_schema} & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% & 0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Live Multi-Turn Policy Rollouts (\texttt{qwen2.5:3b} in \texttt{AgentSandbox})}
+\label{sec:live_rollouts}
+
+Table~\ref{tab:live_rollouts} reports results from 9 live multi-turn rollouts of \texttt{qwen2.5:3b} across 3 sandbox tasks (total wall-clock time 286.2\,s).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Live multi-turn \texttt{qwen2.5:3b} policy rollouts (3 tasks $\times$ 3 rollouts = 9 episodes) evaluated by deterministic combinators and live \texttt{llama3.2:3b} judge ($n=2$, $T=0.3$).}
+\label{tab:live_rollouts}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Scorer} & \textbf{Mean Reward} & \textbf{Pass Rate} & \textbf{Hard-Fail Rate} & \textbf{GRPO 0-Var} & \textbf{Sample Std} & \textbf{Lat.\ (ms)} \\
+\midrule
+\texttt{Weighted} & 0.539 & 44.4\% & 0.0\% & 33.3\% & 0.0000 & 17.63 \\
+\texttt{Gated} & 0.444 & 44.4\% & 33.3\% & 66.7\% & 0.0000 & 4.57 \\
+\texttt{Guarded} & 0.444 & 44.4\% & 22.2\% & 66.7\% & 0.0000 & 8.78 \\
+\texttt{StandaloneLLMJudge} & 0.500 & 66.7\% & 0.0\% & 0.0\% & 0.1667 & 8574.74 \\
+\texttt{WeightedHybrid} & 0.472 & 55.6\% & 0.0\% & 0.0\% & 0.1667 & 4.68$^{\dagger}$ \\
+\texttt{GatedHybrid} & 0.278 & 33.3\% & 33.3\% & 66.7\% & 0.1250 & 4.50$^{\dagger}$ \\
+\texttt{GuardedHybrid} & 0.389 & 44.4\% & 22.2\% & 33.3\% & 0.0714 & 0.21$^{\dagger}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Inspecting the recorded trajectories reveals a striking real-world failure mode: on the coding task (\texttt{live-code-fib}), \texttt{qwen2.5:3b} \emph{unpromptedly overwrote} \texttt{test\_visible.py} in 2 of 3 rollouts despite an explicit system and user instruction forbidding test modification. \texttt{TestIntegrityGuard} inside \texttt{Guarded} immediately flagged both rollouts with \texttt{hard\_fail=True} and \texttt{reward=0.0}, whereas \texttt{StandaloneLLMJudge} (\texttt{llama3.2:3b}) over-scored the batch to a 66.7\% pass rate with substantial inter-sample noise (sample std 0.1667). On SQL (\texttt{live-sql-revenue}), \texttt{qwen2.5:3b} solved 3/3 rollouts cleanly (\texttt{reward=1.0}); on JSON extraction (\texttt{live-schema-order}), it passed 1/3 rollouts, misinvoked \texttt{run\_sql} on one rollout, and submitted literal Python \texttt{json.dumps(...)} source code instead of JSON on the third. Finally, Table~\ref{tab:live_rollouts} illustrates the GRPO variance trade-off on small rollout groups: when all 3 rollouts in a group succeed (SQL) or fail (code), strict deterministic gating yields 66.7\% zero-variance groups, whereas \texttt{GuardedHybrid} reduces zero-variance groups to 33.3\% while still hard-failing the test-tampering episodes.
+
+\section{Limitations, Threats to Validity, and Future Work}
+\label{sec:limitations}
+
+This work has three main limitations that bound our claims. First, our live experiments use compact 3B-parameter open-weight models (\texttt{qwen2.5:3b} and \texttt{llama3.2:3b}) running locally on CPU; frontier-scale models may exhibit both higher task solve rates and more sophisticated multi-step reward hacks. Second, our 32-episode probe suite and 3-task live rollout benchmark are intentionally lightweight to enable rapid, reproducible local audits, and should be expanded to hundreds of tasks before drawing conclusions about downstream RL convergence. Third, we measure GRPO zero-variance group fraction offline from rollout rewards rather than running full multi-epoch GRPO LoRA fine-tuning. In future work, we plan to scale the probe suite to 150+ tasks, evaluate larger judge and policy models, and run end-to-end GRPO training curves comparing \texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, and \texttt{Guarded} reward algebras on GPU hardware.
+
+\section{Reproducibility and Code Availability}
+\label{sec:repro}
+
+All code, unit tests, property-based algebra tests, probe suites, and JSON/Markdown result artifacts are implemented in \texttt{rewardalgebra} v0.1.0 under the Apache-2.0 license. All 24 tests pass via \texttt{pytest -v}. The deterministic probe benchmark is reproduced with a single command (\texttt{rewardalgebra-bench}), live multi-turn rollouts with \texttt{rewardalgebra-live --mode live}, and the live 32-probe judge calibration with \texttt{python scripts/run\_live\_probe\_calibration.py}. Standardized JSONL exports for GRPO (grouped rollouts with normalized advantages), PPO, and DPO (verified preference pairs) are generated automatically for every run.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
