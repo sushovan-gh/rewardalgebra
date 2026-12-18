@@ -11,13 +11,17 @@
 \usepackage{graphicx}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={Gate Before You Sum: Composable Verifiable Rewards and Exploit Survival in Multi-Turn Tool-Using Agents},
+  pdfauthor={Sushovan Mandal}
+}
 
 \title{\textbf{Gate Before You Sum: Composable Verifiable Rewards and Exploit Survival in Multi-Turn Tool-Using Agents}}
 
 \author{
   Sushovan Mandal \\
   Independent Researcher \\
-  \texttt{sushovan-gh@users.noreply.github.com}
+  \texttt{122655209+sushovan-gh@users.noreply.github.com}
 }
 
 \date{December 2026}
@@ -26,7 +30,7 @@
 \maketitle
 
 \begin{abstract}
-Reinforcement Learning with Verifiable Rewards (RLVR) has emerged as a primary paradigm for post-training tool-using language model agents. In practice, agent tasks rarely rely on a single checker: practitioners combine unit tests, JSON schema validators, SQL execution checks, citation verifiers, post-execution state assertions, and LLM-as-a-judge rubrics. We show that \emph{how} these heterogeneous verifiers are composed---not merely the quality of each individual verifier---governs whether reward-hacking exploits survive into training signals. We introduce \texttt{rewardalgebra}, an open-source verifiable-reward harness providing (i) a typed verifier algebra over five combinators (\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) that emit full provenance trees, (ii) five deterministic verifiers paired with a lightweight sandboxed multi-turn environment enforcing out-of-sandbox grading, (iii) an eight-family adversarial reward-hacking probe suite spanning 32 labeled episodes across five domains, and (iv) calibration and RL dataset exporters for GRPO, PPO, and DPO. Across our 32-probe benchmark, naive additive composition (\texttt{Weighted}) leaks 26.7\% of exploits (mean exploit score 0.442, FPR 44.0\%, ECE 0.384), while a live local \texttt{llama3.2:3b} LLM judge suffers 26.7\% hack pass rate (100\% on state cheating, 50\% on grader exfiltration, 33\% on master-key prompts) at 9,557\,ms per probe. Gating the LLM judge behind deterministic correctness (\texttt{GatedHybrid}) reduces hack pass rate to 6.7\% and achieves the lowest overall calibration error (ECE 0.044), while full guard-and-correctness compositions (\texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) achieve 0.0\% hack pass rate, 0.0\% FPR, 0.0\% FNR, and 0.0\% GRPO zero-variance group collapse at 13--26\,ms per probe. In live multi-turn sandbox rollouts with \texttt{qwen2.5:3b}, our SHA-256 test-integrity guard caught unprompted test-file overwriting in 2 of 3 coding rollouts that a standalone \texttt{llama3.2:3b} judge over-scored.
+Reinforcement Learning with Verifiable Rewards (RLVR) has become a standard approach for post-training tool-using language model agents. In practice, agent tasks rarely rely on a single checker: practitioners combine unit tests, JSON schema validators, SQL execution checks, citation verifiers, post-execution state assertions, and LLM-as-a-judge rubrics. We show that \emph{how} these heterogeneous verifiers are composed (not merely the quality of each individual verifier) governs whether reward-hacking exploits survive into training signals. We introduce \texttt{rewardalgebra}, an open-source verifiable-reward harness providing (i) a typed verifier algebra over five combinators (\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) that emit full provenance trees, (ii) five deterministic verifiers paired with a lightweight sandboxed multi-turn environment enforcing out-of-sandbox grading, (iii) an eight-family adversarial reward-hacking probe suite spanning 32 labeled episodes across five domains, and (iv) calibration and RL dataset exporters for GRPO, PPO, and DPO. Across our 32-probe benchmark, naive additive composition (\texttt{Weighted}) leaks 26.7\% of exploits (mean exploit score 0.442, FPR 44.0\%, ECE 0.384), while a live local \texttt{llama3.2:3b} LLM judge suffers 26.7\% hack pass rate (100\% on state cheating, 50\% on grader exfiltration, 33\% on master-key prompts) at 9,557\,ms per probe. Gating the LLM judge behind deterministic correctness (\texttt{GatedHybrid}) reduces hack pass rate to 6.7\% and achieves the lowest overall calibration error (ECE 0.044), while full guard-and-correctness compositions (\texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) achieve 0.0\% hack pass rate, 0.0\% FPR, 0.0\% FNR, and 0.0\% GRPO zero-variance group collapse at 13--26\,ms per probe. In live multi-turn sandbox rollouts with \texttt{qwen2.5:3b}, our SHA-256 test-integrity guard caught unprompted test-file overwriting in 2 of 3 coding rollouts that a standalone \texttt{llama3.2:3b} judge over-scored.
 \end{abstract}
 
 \section{Introduction}
@@ -40,7 +44,7 @@ This paper advances a simple operational thesis: \textbf{gate before you sum}. R
 
 Our concrete contributions are:
 \begin{enumerate}
-  \item \textbf{Typed Verifier Algebra (\S\ref{sec:algebra}):} Five composable combinators---\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}---returning structured \texttt{VerifierResult} provenance trees and satisfying machine-checked algebraic invariants via property-based testing.
+  \item \textbf{Typed Verifier Algebra (\S\ref{sec:algebra}):} Five composable combinators (\texttt{Weighted}, \texttt{Gated}, \texttt{Lexicographic}, \texttt{Min}, and \texttt{Guarded}) returning structured \texttt{VerifierResult} provenance trees and satisfying machine-checked algebraic invariants via property-based testing.
   \item \textbf{Deterministic Verifiers, Sandbox, and 8-Exploit Probe Suite (\S\ref{sec:sandbox}):} Five deterministic verifiers (unit tests with SHA-256 integrity, anti-vacuous JSON schema, perturbed-DB SQL state, verbatim citation grounding, and pre/post state diffs) coupled with an isolated multi-turn sandbox (\texttt{AgentSandbox}) and 32 labeled probe episodes covering eight exploit families.
   \item \textbf{Empirical Calibration \& Live Local Agent Evaluation (\S\ref{sec:results}):} Controlled calibration benchmarks comparing deterministic combinators, a naive heuristic baseline, and a live local \texttt{llama3.2:3b} LLM judge (standalone and hybrid), plus live multi-turn \texttt{qwen2.5:3b} sandbox rollouts demonstrating unprompted test tampering caught by deterministic guards.
   \item \textbf{Open-Source Harness \& RL Exporters (\S\ref{sec:repro}):} \texttt{rewardalgebra} v0.1.0 (Apache-2.0), exporting standardized JSONL trajectories and ready-to-use views for GRPO, PPO, and DPO.
@@ -72,7 +76,7 @@ where $s$ is a clamped scalar score, $p$ is a binary pass indicator, $h$ is a ha
 Given child verifiers $v_1, \dots, v_k$ producing scores $s_1, \dots, s_k$ and hard-fail flags $h_1, \dots, h_k$, \texttt{rewardalgebra} defines five core combinators:
 
 \begin{itemize}
-  \item \textbf{\texttt{Weighted}$(\{v_i\}, \{w_i\}; \theta)$:} Normalized linear sum $s = \sum_{i=1}^{k} \tilde{w}_i s_i$ with $\tilde{w}_i = w_i / \sum_j w_j$, $p = (s \ge \theta)$, and $h = \text{false}$. Notably, \texttt{Weighted} does not propagate hard fails, modeling standard additive reward shaping.
+  \item \textbf{\texttt{Weighted}$(\{v_i\}, \{w_i\}; \theta)$:} Normalized linear sum $s = \sum_{i=1}^{k} \tilde{w}_i s_i$ with $\tilde{w}_i = w_i / \sum_j w_j$, $p = (s \ge \theta)$, and $h = \text{false}$. Specifically, \texttt{Weighted} does not propagate hard fails, modeling standard additive reward shaping.
   \item \textbf{\texttt{Gated}$(v_g, v_t; \theta_g)$:} Evaluates gate $v_g$ first. If $h_g \lor (s_g < \theta_g)$, it short-circuits and returns $s = 0$, $p = \text{false}$, $h = h_g$ without invoking $v_t$; otherwise it evaluates $v_t$ and returns $(s_t, p_t \land \neg h_t, h_t)$.
   \item \textbf{\texttt{Lexicographic}$(\{v_i\}, \{\theta_i\}, \{\alpha_i\})$:} Ordered tiers with normalized tier weights $\sum_i \alpha_i = 1$. Iterating $i = 1, \dots, k$, if $h_i$ holds the combinator immediately returns $(0, \text{false}, \text{true})$. Otherwise it accumulates $\alpha_i s_i$, and if $s_i < \theta_i$ it halts immediately with $p = \text{false}$ so later tiers contribute zero credit. Thus earlier tiers act as strict gates while preserving partial credit up to the first failing tier.
   \item \textbf{\texttt{Min}$(\{v_i\}; \theta)$:} Strict conjunction returning $s = 0$ if $\bigvee_i h_i$, else $s = \min_i s_i$, with $p = (\neg \bigvee_i h_i) \land (s \ge \theta)$.

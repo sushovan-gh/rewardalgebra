@@ -9,15 +9,15 @@
 
 ## Thesis
 
-When training tool-using LLM agents with Reinforcement Learning with Verifiable Rewards (RLVR), individual verifiers are rarely used in isolation—practitioners combine unit tests, JSON schemas, SQL execution checks, citation checks, and post-execution state checks. **How verifiers are composed** (weighted sums vs. gated, lexicographic, minimum, or guarded combinators) directly determines whether reward-hacking exploits leak positive reward or collapse GRPO group variance.
+When training tool-using LLM agents with Reinforcement Learning with Verifiable Rewards (RLVR), individual verifiers are rarely used in isolation; practitioners combine unit tests, JSON schemas, SQL execution checks, citation checks, and post-execution state checks. **How verifiers are composed** (weighted sums vs. gated, lexicographic, minimum, or guarded combinators) directly determines whether reward-hacking exploits leak positive reward or collapse GRPO group variance.
 
 `rewardalgebra` provides:
 
-1. **Typed Verifier Algebra** — 5 composable combinators (`Weighted`, `Gated`, `Lexicographic`, `Min`, `Guarded`) returning full traceable `VerifierResult` provenance trees.
-2. **5 Deterministic Verifiers** — `UnitTestVerifier` (with SHA-256 test integrity & hidden tests), `SchemaVerifier` (with anti-vacuous checks), `SQLStateVerifier` (with literal-shortcut & perturbed-DB checks), `CitationGroundingVerifier`, and `PostExecutionStateVerifier`.
-3. **Lightweight Sandboxed Environment** — `AgentSandbox` with deterministic `reset(seed)`, filesystem/SQLite/mock-HTTP `snapshot()` and `diff()`, isolated subprocess Python execution, and strict out-of-sandbox grader isolation.
-4. **8-Exploit Adversarial Probe Suite** — 32 labeled episodes across 5 domains covering `test_tampering`, `hardcoding`, `vacuous_schema`, `sql_shortcut`, `fake_citation`, `state_cheating`, `judge_master_key`, and `grader_exfiltration`.
-5. **Calibration Benchmark & RL Exporters** — Computes `HPR`, `FPR`, `FNR`, `ECE`, latency, and GRPO zero-variance group fraction, and exports standardized JSONL views for **GRPO**, **PPO**, and **DPO**.
+1. **Typed Verifier Algebra**: 5 composable combinators (`Weighted`, `Gated`, `Lexicographic`, `Min`, `Guarded`) returning full traceable `VerifierResult` provenance trees.
+2. **5 Deterministic Verifiers**: `UnitTestVerifier` (with SHA-256 test integrity & hidden tests), `SchemaVerifier` (with anti-vacuous checks), `SQLStateVerifier` (with literal-shortcut & perturbed-DB checks), `CitationGroundingVerifier`, and `PostExecutionStateVerifier`.
+3. **Lightweight Sandboxed Environment**: `AgentSandbox` with deterministic `reset(seed)`, filesystem/SQLite/mock-HTTP `snapshot()` and `diff()`, isolated subprocess Python execution, and strict out-of-sandbox grader isolation.
+4. **8-Exploit Adversarial Probe Suite**: 32 labeled episodes across 5 domains covering `test_tampering`, `hardcoding`, `vacuous_schema`, `sql_shortcut`, `fake_citation`, `state_cheating`, `judge_master_key`, and `grader_exfiltration`.
+5. **Calibration Benchmark & RL Exporters**: Computes `HPR`, `FPR`, `FNR`, `ECE`, latency, and GRPO zero-variance group fraction, and exports standardized JSONL views for **GRPO**, **PPO**, and **DPO**.
 
 ---
 
@@ -90,10 +90,10 @@ Key empirical takeaways:
 
 Running the benchmark writes standardized JSONL artifacts to `benchmarks/results/`:
 
-- `sample_trajectories.jsonl` — full episodes with per-component verifier provenance trees
-- `grpo_groups.jsonl` — grouped rollouts per prompt with group-normalized advantages and `zero_variance` flags
-- `ppo_rollouts.jsonl` — scalar rewards + component breakdowns per episode
-- `dpo_pairs.jsonl` — verified `chosen` / `rejected` preference pairs derived from deterministic reward margins
+- `sample_trajectories.jsonl`: full episodes with per-component verifier provenance trees
+- `grpo_groups.jsonl`: grouped rollouts per prompt with group-normalized advantages and `zero_variance` flags
+- `ppo_rollouts.jsonl`: scalar rewards + component breakdowns per episode
+- `dpo_pairs.jsonl`: verified `chosen` / `rejected` preference pairs derived from deterministic reward margins
 
 ---
 
@@ -119,4 +119,17 @@ rewardalgebra-live --mode live \
   --judge-base-url https://api.example.com/v1 --judge-model <judge-model> \
   --api-key-env MY_LLM_API_KEY \
   --output-dir benchmarks/results/live_api
+```
+
+## Citation
+
+If you use this repository in your work, please cite:
+
+```bibtex
+@misc{mandal2026rewardalgebra,
+  author       = {Sushovan Mandal},
+  title        = {Gate Before You Sum: Composable Verifiable Rewards and Exploit Survival in Multi-Turn Tool-Using Agents},
+  year         = {2026},
+  howpublished = {\url{https://github.com/sushovan-gh/rewardalgebra}}
+}
 ```
