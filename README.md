@@ -120,16 +120,3 @@ rewardalgebra-live --mode live \
   --api-key-env MY_LLM_API_KEY \
   --output-dir benchmarks/results/live_api
 ```
-
-## Citation
-
-If you use this repository in your work, please cite:
-
-```bibtex
-@misc{mandal2026rewardalgebra,
-  author       = {Sushovan Mandal},
-  title        = {Gate Before You Sum: Composable Verifiable Rewards and Exploit Survival in Multi-Turn Tool-Using Agents},
-  year         = {2026},
-  howpublished = {\url{https://github.com/sushovan-gh/rewardalgebra}}
-}
-```
